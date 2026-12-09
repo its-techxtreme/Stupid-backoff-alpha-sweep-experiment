@@ -60,10 +60,10 @@ def first_real_row(path):
     for w, raw in seen.items():
         assert abs(raw - 0.5) < 1e-9, (w, raw)
 
-    assert round(z, 4) == 1.3374, z
+    assert round(z, 4) == 1.3370, z
     for w in seen:
         p = probability(w, h, uni, followers, hist, n, 0.4)
-        assert round(p, 4) == 0.3739, (w, p)
+        assert round(p, 4) == 0.3740, (w, p)
 
     # '!' never follows 'truth' here, so it is scored from its unigram count
     assert "!" in vocab, "'!' is not in the training vocabulary"

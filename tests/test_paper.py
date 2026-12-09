@@ -23,38 +23,39 @@ from model import apply_vocab, context_mass, counts, perplexity, probability, vo
 
 BOOKS = ("pride", "emma")
 SIZES = (2000, 10000, 50000)
-ALPHAS = (0.1, 0.2, 0.4, 0.6, 0.8)
+ALPHAS = (0.1, 0.2, 0.4, 0.6, 0.8, 1.0)
 DEV_AT, DEV_N, TEST_N = 50000, 2000, 2000
 
-# Frozen token counts from the corrected tokenizer (commit 6a41c76).
-TOKEN_COUNTS = {"pride": 145514, "emma": 194353}
+# Frozen token counts from the Phase 3 tokenizer: Unicode letters, leading
+# apostrophe contractions kept, and double hyphens folded to an em dash.
+TOKEN_COUNTS = {"pride": 144996, "emma": 194320}
 
 # Vocabulary sizes printed in the manuscript.
 PAPER_VOCAB = {
-    ("pride", 2000): 200, ("pride", 10000): 729, ("pride", 50000): 2203,
-    ("emma", 2000): 233, ("emma", 10000): 759, ("emma", 50000): 2070,
+    ("pride", 2000): 201, ("pride", 10000): 734, ("pride", 50000): 2208,
+    ("emma", 2000): 233, ("emma", 10000): 760, ("emma", 50000): 2068,
 }
 
 # Table 1 of the manuscript: chosen alpha, test pp at chosen, test pp at 0.4,
 # test UNK rate, vocabulary size.
 TABLE1 = {
-    ("pride", 2000):  (0.6, 32.80, 33.11, 0.3135, 200),
-    ("pride", 10000): (0.6, 72.00, 73.44, 0.1500, 729),
-    ("pride", 50000): (0.6, 108.91, 109.66, 0.0530, 2203),
-    ("emma", 2000):   (0.8, 31.98, 32.46, 0.3255, 233),
-    ("emma", 10000):  (0.8, 68.82, 69.82, 0.1875, 759),
-    ("emma", 50000):  (0.6, 123.23, 125.25, 0.0875, 2070),
+    ("pride", 2000):  (0.6, 32.87, 33.18, 0.3075, 201),
+    ("pride", 10000): (0.6, 71.84, 73.08, 0.1480, 734),
+    ("pride", 50000): (0.6, 106.87, 107.51, 0.0545, 2208),
+    ("emma", 2000):   (0.8, 31.94, 32.40, 0.3260, 233),
+    ("emma", 10000):  (0.8, 68.62, 69.59, 0.1875, 760),
+    ("emma", 50000):  (0.6, 122.95, 124.89, 0.0870, 2068),
 }
 
 # Table 2 of the manuscript: dev pp at chosen, dev pp at 0.4,
 # test-minimizing alpha, test pp at that alpha.
 TABLE2 = {
-    ("pride", 2000):  (33.94, 34.34, 0.6, 32.80),
-    ("pride", 10000): (75.60, 77.48, 0.6, 72.00),
-    ("pride", 50000): (114.65, 115.68, 0.6, 108.91),
-    ("emma", 2000):   (39.55, 41.68, 0.6, 31.85),
-    ("emma", 10000):  (75.49, 77.58, 0.6, 68.47),
-    ("emma", 50000):  (111.37, 111.96, 0.6, 123.23),
+    ("pride", 2000):  (33.23, 33.58, 0.6, 32.87),
+    ("pride", 10000): (75.18, 77.08, 0.6, 71.84),
+    ("pride", 50000): (114.15, 114.93, 0.6, 106.87),
+    ("emma", 2000):   (39.70, 41.86, 0.6, 31.81),
+    ("emma", 10000):  (75.92, 78.05, 0.6, 68.26),
+    ("emma", 50000):  (112.32, 112.98, 0.6, 122.95),
 }
 
 
@@ -165,6 +166,51 @@ class TestSources(unittest.TestCase):
         self.assertIn("158", text)    # Emma
 
 
+class TestTokenizer(unittest.TestCase):
+    """The Phase 3 tokenizer keeps accented words and dashes symmetric."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tokens = {book: read_tokens(book) for book in BOOKS}
+
+    def test_no_double_hyphen_bigrams(self):
+        for book, toks in self.tokens.items():
+            with self.subTest(book=book):
+                self.assertEqual(
+                    sum(1 for a, b in zip(toks, toks[1:]) if a == "-" and b == "-"),
+                    0)
+                self.assertNotIn("--", toks)
+
+    def test_accented_words_stay_whole(self):
+        expected = {
+            "pride": {"tête": 8, "éclat": 1, "manœuvre": 1},
+            "emma": {"tête": 8, "naïveté": 4, "outrée": 1},
+        }
+        for book, words in expected.items():
+            toks = self.tokens[book]
+            with self.subTest(book=book):
+                for word, count in words.items():
+                    self.assertEqual(toks.count(word), count)
+                # No accented letter is left as a one-character fragment.
+                # "à" is a French preposition, not a fragment.
+                fragments = {t for t in toks
+                             if len(t) == 1 and t.isalpha() and ord(t) > 127}
+                self.assertEqual(fragments, {"à"})
+
+    def test_dash_token_is_shared(self):
+        for book, toks in self.tokens.items():
+            with self.subTest(book=book):
+                self.assertGreater(toks.count("—"), 0)
+
+    def test_leading_apostrophe_contractions_are_kept(self):
+        for book in BOOKS:
+            with self.subTest(book=book):
+                self.assertIn("'tis", self.tokens[book])
+        # An opening single quote stays a separate punctuation token, so it
+        # is not glued to the first word of a quotation.
+        self.assertGreater(self.tokens["emma"].count("‘"), 0)
+
+
 class TestSweepOutputs(unittest.TestCase):
     """The checked-in CSVs are complete and internally consistent."""
 
@@ -173,7 +219,7 @@ class TestSweepOutputs(unittest.TestCase):
         cls.sweep = read_csv("sweep.csv")
         cls.chosen = read_csv("chosen.csv")
 
-    def test_sweep_has_thirty_rows(self):
+    def test_sweep_has_thirty_six_rows(self):
         self.assertEqual(len(self.sweep), len(BOOKS) * len(SIZES) * len(ALPHAS))
 
     def test_chosen_has_six_rows(self):
@@ -251,9 +297,9 @@ class TestManuscriptTables(unittest.TestCase):
                 self.assertEqual(round(float(winner["test_pp"]), 2), test_min_pp)
 
     def test_closest_call_is_emma_10000_at_unrounded_precision(self):
-        # The manuscript reports 0.014 from the unrounded values; Table 2
-        # prints 75.49, and results/sweep.csv holds the runner-up 75.5023
-        # (75.50).
+        # The manuscript reports 0.0222 from the unrounded values; Table 2
+        # prints 75.92, and results/sweep.csv holds the runner-up 75.9434
+        # (75.94).
         group = sorted((r for r in self.sweep
                         if r["book"] == "emma" and int(r["train_tokens"]) == 10000),
                        key=lambda r: float(r["dev_pp"]))
@@ -261,9 +307,9 @@ class TestManuscriptTables(unittest.TestCase):
         self.assertEqual(float(best["alpha"]), 0.8)
         self.assertEqual(float(second["alpha"]), 0.6)
         gap = float(second["dev_pp"]) - float(best["dev_pp"])
-        self.assertAlmostEqual(gap, 0.0141, places=4)
-        self.assertEqual(round(float(best["dev_pp"]), 2), 75.49)
-        self.assertEqual(round(float(second["dev_pp"]), 2), 75.50)
+        self.assertAlmostEqual(gap, 0.0222, places=4)
+        self.assertEqual(round(float(best["dev_pp"]), 2), 75.92)
+        self.assertEqual(round(float(second["dev_pp"]), 2), 75.94)
 
     def test_table1_from_paper_tex_matches_csv(self):
         # Table 1 (\label{tab:main}) printed in paper.tex must match the
@@ -387,7 +433,7 @@ class TestProbabilities(unittest.TestCase):
                 n_tokens = sum(uni.values())
                 histories = sorted({h for h, _ in dev + test})[:20]
                 for h in histories:
-                    for alpha in (0.1, 0.4, 0.8):
+                    for alpha in (0.1, 0.4, 0.8, 1.0):
                         with self.subTest(book=book, size=size, h=h, alpha=alpha):
                             total = sum(
                                 probability(w, h, uni, followers, hist, n_tokens, alpha)
@@ -406,10 +452,10 @@ class TestProbabilities(unittest.TestCase):
         unseen_w = next(w for w in sorted(vocab)
                         if w not in followers[h] and uni[w] > 0)
         lo, hi = probability(seen_w, h, uni, followers, hist, n_tokens, 0.1), \
-                 probability(seen_w, h, uni, followers, hist, n_tokens, 0.8)
+                 probability(seen_w, h, uni, followers, hist, n_tokens, 1.0)
         self.assertGreater(lo, hi)          # seen falls as alpha rises
         uo, uh = probability(unseen_w, h, uni, followers, hist, n_tokens, 0.1), \
-                 probability(unseen_w, h, uni, followers, hist, n_tokens, 0.8)
+                 probability(unseen_w, h, uni, followers, hist, n_tokens, 1.0)
         self.assertLess(uo, uh)             # unseen rises as alpha rises
 
     def test_unseen_history_drops_alpha(self):
@@ -418,7 +464,7 @@ class TestProbabilities(unittest.TestCase):
         vocab, uni, followers, hist, _, _ = build(book, size)
         n_tokens = sum(uni.values())
         for w in sorted(vocab)[:50]:
-            for alpha in (0.1, 0.8):
+            for alpha in (0.1, 1.0):
                 with self.subTest(w=w, alpha=alpha):
                     p = probability(w, "zzz-not-a-history", uni, followers, hist,
                                     n_tokens, alpha)
@@ -459,10 +505,10 @@ class TestWorkedExample(unittest.TestCase):
         self.assertEqual(sorted(seen), ["UNK", "is"])
         for w, raw in seen.items():
             self.assertAlmostEqual(raw, 0.5, places=9)
-        self.assertEqual(round(z, 4), 1.3374)
+        self.assertEqual(round(z, 4), 1.3370)
         for w in seen:
             p = probability(w, "truth", uni, followers, hist, n_tokens, 0.4)
-            self.assertEqual(round(p, 4), 0.3739)
+            self.assertEqual(round(p, 4), 0.3740)
 
         raw_bang = 0.4 * (uni["!"] / n_tokens)
         self.assertEqual(round(raw_bang, 4), 0.0014)
