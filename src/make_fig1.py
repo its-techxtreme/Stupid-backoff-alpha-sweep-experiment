@@ -55,7 +55,7 @@ def main():
                     markerfacecolor="none", markeredgecolor="#b42318",
                     markeredgewidth=1.5, linestyle="none", zorder=4)
             ax.set_title(BOOK[book] + ", " + SIZE[size])
-            ax.set_xticks([0.1, 0.2, 0.4, 0.6, 0.8])
+            ax.set_xticks([0.1, 0.2, 0.4, 0.6, 0.8, 1.0])
             ax.grid(True, color="0.9", linewidth=0.6, zorder=0)
             ax.tick_params(labelsize=9)
             if j == 0:
