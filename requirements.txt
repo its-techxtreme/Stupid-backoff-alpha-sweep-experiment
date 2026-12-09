@@ -1,0 +1,1 @@
+matplotlib==3.11.2  # Only figure generation (src/make_fig1.py) requires it; all other scripts use the Python standard library

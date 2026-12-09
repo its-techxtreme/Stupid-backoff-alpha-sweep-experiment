@@ -5,7 +5,6 @@ import csv
 from pathlib import Path
 
 from model import apply_vocab, counts, perplexity, vocabulary
-from make_fig1 import main as make_figure
 
 ROOT = Path(__file__).resolve().parent.parent
 ALPHAS = [0.1, 0.2, 0.4, 0.6, 0.8]
@@ -92,7 +91,7 @@ def chosen(rows):
 def write_csv(path, rows):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()), lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
 
@@ -107,7 +106,12 @@ def main():
     for r in picks:
         print("chosen", r["book"], r["train_tokens"], "alpha", r["chosen_alpha"],
               "test", r["chosen_test_pp"], "0.4 test", r["alpha_0_4_test_pp"])
-    make_figure()
+    try:
+        from make_fig1 import main as make_figure
+    except ImportError:
+        print("matplotlib not installed; skipped figure (run src/make_fig1.py after installing matplotlib)")
+    else:
+        make_figure()
 
 
 if __name__ == "__main__":
