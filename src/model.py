@@ -30,6 +30,8 @@ def counts(tokens):
 
 def context_mass(history, uni, followers, hist, n_tokens, alpha):
     """z is the sum of the raw scores. seen maps a next word to its pair ratio."""
+    if alpha <= 0:
+        raise ValueError("alpha must be positive")
     hcount = hist.get(history, 0)
     if hcount == 0:
         # every next word is backed off, so alpha is a common factor
@@ -56,9 +58,11 @@ def probability(word, history, uni, followers, hist, n_tokens, alpha):
 
 def perplexity(pairs, uni, followers, hist, n_tokens, alpha):
     # pairs are (history, word). the first token of a book has no history, so it is left out.
+    if alpha <= 0:
+        raise ValueError("alpha must be positive")
     if not pairs:
         return float("inf"), 0.0
-    # one context is reused for every alpha, so remember the mass
+    # a history can recur many times in a slice, so cache its mass for this alpha
     cache = {}
     log_sum = 0.0
     seen_hist = 0

@@ -160,3 +160,27 @@ Nothing in the revision touches the sweep. `results/sweep.csv` and `results/chos
 The rebuilt PDF is 11 pages with the derivation included; the worst page is 10.7 percent empty, inside the journal's quarter-page rule, and the PDF metadata still names both authors. We restored the 8 December correction entry that the LaTeX entry had overwritten, kept that entry as its own section above, and left the multi-split extension and any change of title out of this revision.
 
 A second review of the rebuilt PDF asked for five more wording fixes, and all five are in. Section 2.2 no longer says that vocabulary growth alone raises perplexity; the sentence keeps the warning that perplexities are not comparable across vocabularies and drops the causal clause. The derivative is now said to depend on the branch but not on the identity of the word scored. The repository address now appears in full in a footnote on page 7, so a reader who prints the page can still reach the code, and the clickable label stays in the sentence. The UNK rate sentence now names the test slice, which is the one Table 1 reports. The limits paragraph says we perform no repeated splits rather than that ten-run averaging is out of reach, and the next step promises a spread across splits rather than a gap that can be called real. The rebuilt PDF is still 11 pages, all 32 tests still pass, and no number changed.
+
+## 9 December 2026 (Phase 1 audit fixes)
+
+A four-finding audit of the manuscript and one citation-plumbing check produced this revision. Nothing here changes the data, the tokenization, the model arithmetic, or a result.
+
+The paper no longer claims that one normalizer $z(h)$ is reused across all five $\alpha$ values, which is false because $z(h)=1+\alpha(1-m(h))$ depends on $\alpha$. It now says that Lemma 2.1 gives $z(h)$ from the history's seen continuations without a sum over the vocabulary, and that the scorer caches $z(h)$ per history within each scoring pass for a given $\alpha$. The loop description now follows `run.py`: for each training size the training prefix is counted once and the context and unigram tables are built once, and then each $\alpha$ scores the development and test pairs, with each history's normalizer cached within that scoring pass. The comment in `src/model.py` that said a context is reused for every alpha now says that a history can recur within a slice.
+
+The paper no longer says that 75.50 appears in Table 2. It now says that the unrounded development values 75.4882 and 75.5023 round to 75.49, printed in Table 2, and 75.50, the runner-up for $\alpha=0.6$ in `results/sweep.csv`. The matching comment in `tests/test_paper.py` is corrected; no test logic changed.
+
+`chelba2014` now lists Thorsten Brants instead of Todd Brants, and it now cites the peer-reviewed version: *Proceedings of INTERSPEECH 2014*, pages 2635–2639, Singapore, September 2014, DOI 10.21437/Interspeech.2014-564. The arXiv identifier 1312.3005 and its URL are kept, and `references.bib` and the hand-set bibliography in `paper.tex` match.
+
+The Brants et al. (2007) paragraph no longer inverts the two systems. The reduced beam size and re-ordering window, the fixed 5-gram order, and the single fixed backoff factor belong to the learning-curve system; the NIST evaluation system used the full beam and window and a mixture of 5-, 6-, and 7-gram models with backoff factors optimized per order. Those simplifications lower BLEU by 1.49 points at the largest training size, relative to the NIST system.
+
+Finally, every narrative author-year citation in Sections 1–4 now goes through `\citet`, so `chen1996` and `chelba2014` are linked for the first time and all five bibliography keys carry at least one `\cite*` command. The abstract keeps its self-contained plain-text mention of Brants et al. (2007). The PDF was rebuilt with three `pdflatex` passes; no number and no CSV row changed.
+
+## 9 December 2026 (Phase 2 engineering fixes)
+
+Engineering, reproducibility, and test-suite fixes produced this revision. Nothing here changes the dataset tokens, the tokenization rules, the sweep grid values, or any experimental number. `results/sweep.csv` and `results/chosen.csv` are reproduced byte-for-byte (including LF line endings) by `python src/run.py`.
+
+`src/run.py` no longer imports `make_fig1` at module top level. The figure is now imported and called inside `main()` only after both CSVs are written, wrapped in `try/except ImportError`, so the sweep runs in a stdlib-only Python environment and skips figure generation with a clear message when `matplotlib` is unavailable. A new `requirements.txt` pins `matplotlib==3.11.2` for figure generation only. `csv.DictWriter` now uses `lineterminator="\n"` so the CSV outputs are LF-normalized on every platform.
+
+`src/model.py` now guards `alpha <= 0` in `context_mass()` and `perplexity()`, raising `ValueError`, matching Lemma 2.2's premise that alpha must be positive. A new unit test covers `context_mass`, `probability`, and `perplexity` for `alpha = 0.0` and `alpha = -0.4`.
+
+`tests/test_paper.py` now parses Table 1 and Table 2 directly from `paper.tex` and asserts every parsed cell matches the values re-derived from `results/sweep.csv` and `results/chosen.csv`, so the suite fails if a printed table cell drifts. The tautology `DEV_AT + DEV_N == DEV_AT + DEV_N` was replaced with real slice-boundary invariants (non-overlapping contiguous slices, full-length dev/test, first test history equals last dev token). The frozen-token-count comment now cites the correct commit `6a41c76`.

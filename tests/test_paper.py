@@ -11,6 +11,7 @@ and from the model code rather than trusting the manuscript.
 
 import csv
 import os
+import re
 import sys
 import unittest
 from collections import Counter
@@ -18,14 +19,14 @@ from collections import Counter
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
-from model import apply_vocab, context_mass, counts, probability, vocabulary  # noqa: E402
+from model import apply_vocab, context_mass, counts, perplexity, probability, vocabulary  # noqa: E402
 
 BOOKS = ("pride", "emma")
 SIZES = (2000, 10000, 50000)
 ALPHAS = (0.1, 0.2, 0.4, 0.6, 0.8)
 DEV_AT, DEV_N, TEST_N = 50000, 2000, 2000
 
-# Frozen token counts from the corrected tokenizer (commit 8af937d).
+# Frozen token counts from the corrected tokenizer (commit 6a41c76).
 TOKEN_COUNTS = {"pride": 145514, "emma": 194353}
 
 # Vocabulary sizes printed in the manuscript.
@@ -79,6 +80,66 @@ def build(book, size):
     test = [(mapped[i - 1], mapped[i])
             for i in range(DEV_AT + DEV_N, DEV_AT + DEV_N + TEST_N)]
     return vocab, uni, followers, hist, dev, test
+
+
+def _parse_table_from_tex(label):
+    """Parse the data rows of the table bearing \\label{<label>} from paper.tex.
+
+    Returns a list of rows, each row a list of stripped cell strings (no
+    trailing \\\\). Only rows between \\midrule and \\bottomrule are returned.
+    """
+    tex_path = os.path.join(ROOT, "paper.tex")
+    with open(tex_path, encoding="utf-8") as f:
+        tex = f.read()
+    table_re = re.compile(r"\\begin\{table\}.*?\\end\{table\}", re.DOTALL)
+    for match in table_re.finditer(tex):
+        block = match.group(0)
+        if "\\label{%s}" % label not in block:
+            continue
+        tab_match = re.search(
+            r"\\begin\{tabular\}.*?\n(.*?)\\end\{tabular\}", block, re.DOTALL)
+        if not tab_match:
+            continue
+        body = tab_match.group(1)
+        rows = []
+        in_data = False
+        for line in body.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("\\midrule"):
+                in_data = True
+                continue
+            if stripped.startswith("\\bottomrule"):
+                break
+            if not in_data or not stripped:
+                continue
+            stripped = stripped.replace("\\\\", "").strip()
+            cells = [c.strip() for c in stripped.split("&")]
+            if len(cells) >= 2:
+                rows.append(cells)
+    return rows
+
+
+def _csv_chosen_map():
+    return {(r["book"], int(r["train_tokens"])): r for r in read_csv("chosen.csv")}
+
+
+def _csv_sweep_map():
+    sweep = read_csv("sweep.csv")
+    result = {}
+    for r in sweep:
+        key = (r["book"], int(r["train_tokens"]))
+        result.setdefault(key, []).append(r)
+    return result
+
+
+_BOOK_NAME_MAP = {"Pride and Prejudice": "pride", "Emma": "emma"}
+
+
+def _tex_key(cells):
+    """Convert a parsed paper.tex table row's first two cells to a (book, size) key."""
+    book = cells[0]
+    size = int(cells[1].replace(",", ""))
+    return (_BOOK_NAME_MAP[book], size)
 
 
 class TestSources(unittest.TestCase):
@@ -190,8 +251,9 @@ class TestManuscriptTables(unittest.TestCase):
                 self.assertEqual(round(float(winner["test_pp"]), 2), test_min_pp)
 
     def test_closest_call_is_emma_10000_at_unrounded_precision(self):
-        # The manuscript reports 0.014 from the unrounded values while the
-        # table shows 75.49 and 75.50.
+        # The manuscript reports 0.014 from the unrounded values; Table 2
+        # prints 75.49, and results/sweep.csv holds the runner-up 75.5023
+        # (75.50).
         group = sorted((r for r in self.sweep
                         if r["book"] == "emma" and int(r["train_tokens"]) == 10000),
                        key=lambda r: float(r["dev_pp"]))
@@ -202,6 +264,62 @@ class TestManuscriptTables(unittest.TestCase):
         self.assertAlmostEqual(gap, 0.0141, places=4)
         self.assertEqual(round(float(best["dev_pp"]), 2), 75.49)
         self.assertEqual(round(float(second["dev_pp"]), 2), 75.50)
+
+    def test_table1_from_paper_tex_matches_csv(self):
+        # Table 1 (\label{tab:main}) printed in paper.tex must match the
+        # values re-derived from results/chosen.csv. Parsing paper.tex
+        # directly (not the hardcoded TABLE1 dict) is the source of truth.
+        chosen = _csv_chosen_map()
+        rows = _parse_table_from_tex("tab:main")
+        self.assertEqual(len(rows), 6, "Table 1 in paper.tex must have 6 data rows")
+        seen_keys = set()
+        for cells in rows:
+            key = _tex_key(cells)
+            seen_keys.add(key)
+            row = chosen[key]
+            # cells: book, tokens, alpha chosen, test pp at chosen, test pp at 0.4, UNK rate, vocab
+            self.assertAlmostEqual(float(cells[2]), float(row["chosen_alpha"]),
+                                   places=4, msg="Table 1 alpha chosen mismatch for %s" % (key,))
+            self.assertAlmostEqual(round(float(cells[3]), 2),
+                                   round(float(row["chosen_test_pp"]), 2),
+                                   msg="Table 1 test pp at chosen mismatch for %s" % (key,))
+            self.assertAlmostEqual(round(float(cells[4]), 2),
+                                   round(float(row["alpha_0_4_test_pp"]), 2),
+                                   msg="Table 1 test pp at 0.4 mismatch for %s" % (key,))
+            self.assertAlmostEqual(round(float(cells[5]), 4),
+                                   round(float(row["test_unk"]), 4),
+                                   msg="Table 1 UNK rate mismatch for %s" % (key,))
+            self.assertEqual(int(cells[6]), int(row["vocab"]),
+                             msg="Table 1 vocab mismatch for %s" % (key,))
+        self.assertEqual(seen_keys, set(chosen.keys()))
+
+    def test_table2_from_paper_tex_matches_csv(self):
+        # Table 2 (\label{tab:sweep}) printed in paper.tex must match the
+        # values re-derived from results/sweep.csv and results/chosen.csv.
+        chosen = _csv_chosen_map()
+        sweep = _csv_sweep_map()
+        rows = _parse_table_from_tex("tab:sweep")
+        self.assertEqual(len(rows), 6, "Table 2 in paper.tex must have 6 data rows")
+        seen_keys = set()
+        for cells in rows:
+            key = _tex_key(cells)
+            seen_keys.add(key)
+            row = chosen[key]
+            # cells: book, tokens, dev pp at chosen, dev pp at 0.4, test-min alpha, test pp at test min
+            self.assertAlmostEqual(round(float(cells[2]), 2),
+                                   round(float(row["chosen_dev_pp"]), 2),
+                                   msg="Table 2 dev pp at chosen mismatch for %s" % (key,))
+            self.assertAlmostEqual(round(float(cells[3]), 2),
+                                   round(float(row["alpha_0_4_dev_pp"]), 2),
+                                   msg="Table 2 dev pp at 0.4 mismatch for %s" % (key,))
+            group = sweep[key]
+            test_winner = min(group, key=lambda r: float(r["test_pp"]))
+            self.assertAlmostEqual(float(cells[4]), float(test_winner["alpha"]),
+                                   places=4, msg="Table 2 test-min alpha mismatch for %s" % (key,))
+            self.assertAlmostEqual(round(float(cells[5]), 2),
+                                   round(float(test_winner["test_pp"]), 2),
+                                   msg="Table 2 test pp at test min mismatch for %s" % (key,))
+        self.assertEqual(seen_keys, set(chosen.keys()))
 
 
 class TestSupport(unittest.TestCase):
@@ -306,6 +424,24 @@ class TestProbabilities(unittest.TestCase):
                                     n_tokens, alpha)
                     self.assertAlmostEqual(p, uni[w] / n_tokens, places=12)
 
+    def test_alpha_must_be_positive(self):
+        # Lemma 2.2 requires alpha > 0; alpha <= 0 would make z(h) zero and
+        # trigger a division by zero in probability()/perplexity().
+        book, size = "pride", 2000
+        vocab, uni, followers, hist, _, _ = build(book, size)
+        n_tokens = sum(uni.values())
+        h = "truth"
+        w = next(iter(followers[h]))
+        pairs = [(h, w)]
+        for alpha in (0.0, -0.4):
+            with self.subTest(alpha=alpha):
+                with self.assertRaises(ValueError):
+                    context_mass(h, uni, followers, hist, n_tokens, alpha)
+                with self.assertRaises(ValueError):
+                    probability(w, h, uni, followers, hist, n_tokens, alpha)
+                with self.assertRaises(ValueError):
+                    perplexity(pairs, uni, followers, hist, n_tokens, alpha)
+
 
 class TestWorkedExample(unittest.TestCase):
     """The 'truth' row the manuscript prints as hand-checkable."""
@@ -348,15 +484,24 @@ class TestBoundaries(unittest.TestCase):
                     self.assertEqual(dev[0][1], apply_vocab([toks[DEV_AT]], vocab)[0])
 
     def test_slices_are_contiguous_and_in_order(self):
+        # max(SIZES) == DEV_AT guarantees the three slices do not overlap and
+        # are contiguous: training [0, max(SIZES)), dev [DEV_AT, ...),
+        # test [DEV_AT + DEV_N, ...).
+        self.assertEqual(max(SIZES), DEV_AT)
         for book in BOOKS:
             toks = read_tokens(book)
             with self.subTest(book=book):
                 self.assertEqual(read_tokens(book)[DEV_AT:DEV_AT + DEV_N],
                                  toks[DEV_AT:DEV_AT + DEV_N])
-                # development ends where test begins, and test follows it
-                self.assertEqual(DEV_AT + DEV_N, DEV_AT + DEV_N)
                 self.assertEqual(len(toks), TOKEN_COUNTS[book])
                 self.assertGreaterEqual(len(toks), DEV_AT + DEV_N + TEST_N)
+                # Every (book, size) build returns full-length dev/test slices
+                # whose first test history is the last dev token.
+                for size in SIZES:
+                    _, _, _, _, dev, test = build(book, size)
+                    self.assertEqual(len(dev), DEV_N)
+                    self.assertEqual(len(test), TEST_N)
+                    self.assertEqual(test[0][0], dev[-1][1])
 
 
 class TestFigure(unittest.TestCase):
