@@ -52,8 +52,11 @@ def one_book(name):
                 "train_tokens": size,
                 "alpha": alpha,
                 "vocab": len(vocab),
-                "dev_pp": round(dev_pp, 4),
-                "test_pp": round(test_pp, 4),
+                # full precision is kept here so that chosen() ranks winners on
+                # unrounded dev_pp; write_csv rounds to 4 decimals at
+                # serialization time, so results/sweep.csv stays byte-identical.
+                "dev_pp": dev_pp,
+                "test_pp": test_pp,
                 "dev_unk": round(unk_dev, 4),
                 "test_unk": round(unk_test, 4),
                 "dev_seen_hist": round(dev_seen, 4),
@@ -71,18 +74,19 @@ def chosen(rows):
     keys = {(r["book"], r["train_tokens"]) for r in rows}
     for book, size in sorted(keys):
         group = [r for r in rows if r["book"] == book and r["train_tokens"] == size]
+        # rank on the unrounded dev_pp (alpha breaks ties), then report rounded.
         winner = min(group, key=lambda r: (r["dev_pp"], r["alpha"]))
         fixed = [r for r in group if r["alpha"] == 0.4][0]
         out.append({
             "book": book,
             "train_tokens": size,
             "chosen_alpha": winner["alpha"],
-            "chosen_dev_pp": winner["dev_pp"],
-            "chosen_test_pp": winner["test_pp"],
-            "alpha_0_4_dev_pp": fixed["dev_pp"],
-            "alpha_0_4_test_pp": fixed["test_pp"],
-            "test_unk": fixed["test_unk"],
-            "test_seen_hist": fixed["test_seen_hist"],
+            "chosen_dev_pp": round(winner["dev_pp"], 4),
+            "chosen_test_pp": round(winner["test_pp"], 4),
+            "alpha_0_4_dev_pp": round(fixed["dev_pp"], 4),
+            "alpha_0_4_test_pp": round(fixed["test_pp"], 4),
+            "test_unk": round(fixed["test_unk"], 4),
+            "test_seen_hist": round(fixed["test_seen_hist"], 4),
             "vocab": fixed["vocab"],
         })
     return out
@@ -93,7 +97,12 @@ def write_csv(path, rows):
     with path.open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()), lineterminator="\n")
         w.writeheader()
-        w.writerows(rows)
+        for row in rows:
+            # round only at CSV serialization so the on-disk files keep 4
+            # decimals while in-memory values stay full precision.
+            rounded = {k: (round(v, 4) if isinstance(v, float) else v)
+                       for k, v in row.items()}
+            w.writerow(rounded)
 
 
 def main():

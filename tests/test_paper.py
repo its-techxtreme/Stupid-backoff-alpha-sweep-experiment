@@ -21,6 +21,11 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from model import apply_vocab, context_mass, counts, perplexity, probability, vocabulary  # noqa: E402
 
+# Commit 70e280d moved paper.tex (and pubinfo.tex) into paper/; this single
+# constant keeps every test pointing at the final location.
+PAPER_TEX = os.path.join(ROOT, "paper", "paper.tex")
+PUBINFO_TEX = os.path.join(ROOT, "paper", "pubinfo.tex")
+
 BOOKS = ("pride", "emma")
 SIZES = (2000, 10000, 50000)
 ALPHAS = (0.1, 0.2, 0.4, 0.6, 0.8, 1.0)
@@ -89,7 +94,7 @@ def _parse_table_from_tex(label):
     Returns a list of rows, each row a list of stripped cell strings (no
     trailing \\\\). Only rows between \\midrule and \\bottomrule are returned.
     """
-    tex_path = os.path.join(ROOT, "paper.tex")
+    tex_path = PAPER_TEX
     with open(tex_path, encoding="utf-8") as f:
         tex = f.read()
     table_re = re.compile(r"\\begin\{table\}.*?\\end\{table\}", re.DOTALL)
@@ -488,6 +493,35 @@ class TestProbabilities(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     perplexity(pairs, uni, followers, hist, n_tokens, alpha)
 
+    def test_perplexity_zero_probability_first_position(self):
+        # A word never seen in training scores raw 0, so p == 0 and perplexity()
+        # short-circuits to float("inf") -- but seen_hist must still reflect
+        # the full slice, not a partial prefix count.
+        book, size = "pride", 2000
+        vocab, uni, followers, hist, _, _ = build(book, size)
+        n_tokens = sum(uni.values())
+        h = "truth"
+        self.assertGreater(hist[h], 0)
+        pairs = [(h, "__never_seen_in_training__")]  # uni count 0 -> raw 0 -> p 0
+        pp, seen = perplexity(pairs, uni, followers, hist, n_tokens, 0.4)
+        self.assertEqual(pp, float("inf"))
+        self.assertEqual(seen, 1.0)  # full-slice fraction: 1 of 1 history seen
+
+    def test_context_mass_and_perplexity_reject_nonpositive_n_tokens(self):
+        # n_tokens must be positive in both entry points.
+        book, size = "pride", 2000
+        vocab, uni, followers, hist, _, _ = build(book, size)
+        n_tokens = sum(uni.values())
+        h = "truth"
+        w = next(iter(followers[h]))
+        pairs = [(h, w)]
+        for n_tokens in (0, -5):
+            with self.subTest(n_tokens=n_tokens):
+                with self.assertRaises(ValueError):
+                    context_mass(h, uni, followers, hist, n_tokens, 0.4)
+                with self.assertRaises(ValueError):
+                    perplexity(pairs, uni, followers, hist, n_tokens, 0.4)
+
 
 class TestWorkedExample(unittest.TestCase):
     """The 'truth' row the manuscript prints as hand-checkable."""
@@ -579,7 +613,7 @@ class TestManuscriptSource(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        with open(os.path.join(ROOT, "paper.tex"), encoding="utf-8") as f:
+        with open(PAPER_TEX, encoding="utf-8") as f:
             cls.tex = f.read()
 
     def test_headline_claim_present(self):
@@ -593,7 +627,7 @@ class TestManuscriptSource(unittest.TestCase):
                 self.assertNotIn(bad, self.tex)
 
     def test_pubinfo_overrides_the_class_default(self):
-        path = os.path.join(ROOT, "pubinfo.tex")
+        path = PUBINFO_TEX
         self.assertTrue(os.path.exists(path), path)
         with open(path, encoding="utf-8") as f:
             src = f.read()

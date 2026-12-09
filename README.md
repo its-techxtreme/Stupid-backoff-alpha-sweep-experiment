@@ -7,8 +7,12 @@ The books are *Pride and Prejudice* and *Emma* from Project Gutenberg. Words are
 ## Layout
 
 ```text
-paper.tex   LaTeX manuscript, the submission source
-paper.pdf   the manuscript PDF, built from paper.tex
+paper/        LaTeX manuscript and the built PDF
+  paper.tex   the submission source
+  paper.pdf   the manuscript PDF, built from paper/paper.tex
+  references.bib   the five bibliography entries in BibTeX form
+  rhumj_new.cls    the journal class file
+  pubinfo.tex      masthead overrides (volume/issue/year)
 src/        experiment scripts and the figure script
 data/       raw books, tokenized books, and source URLs
 results/    frozen sweep, development choices, and figures
@@ -29,6 +33,6 @@ python -m unittest discover
 
 `prepare.py` downloads the Gutenberg texts only if `data/raw/` is empty, then writes the token files. `check_row.py` must print `toy row ok` and `real row ok` before the sweep is worth reading. `run.py` writes `results/sweep.csv` and `results/chosen.csv` using only the Python standard library; figure generation via `src/make_fig1.py` requires `matplotlib` (install with `pip install -r requirements.txt`). `python src/run.py` still writes both CSVs even without `matplotlib` installed — the figure step is skipped and reported. `python -m unittest discover` re-derives every table cell from the two CSV files and fails if a token file, a result, or a printed number drifts.
 
-To rebuild the manuscript PDF, run `pdflatex paper.tex` three times in the project root. The `rhumj_new.cls` class file (next to `paper.tex`) requires these LaTeX packages: `natbib`, `booktabs`, `float`, `cleveref`, `hyperref`, `amsmath`, `amssymb`, `amsthm`, `geometry`, `aliascnt`.
+To rebuild the manuscript PDF, run `cd paper && pdflatex paper.tex` three times from the project root. The `rhumj_new.cls` class file (inside `paper/`) requires these LaTeX packages: `natbib`, `booktabs`, `float`, `cleveref`, `hyperref`, `amsmath`, `amssymb`, `amsthm`, `geometry`, `aliascnt`.
 
-The numbers behind the paper are frozen in `results/sweep.csv` and `results/chosen.csv`. `results/fig1_perplexity.png` plots test perplexity for each book and training size in its own panel, with the published alpha marked by a dashed line and the development choice marked by an open circle. `journal.md` records the observations made while running the sweep. The manuscript itself is `paper.pdf` at the project root, built from `paper.tex`.
+The numbers behind the paper are frozen in `results/sweep.csv` and `results/chosen.csv`. `results/fig1_perplexity.png` plots test perplexity for each book and training size in its own panel, with the published alpha marked by a dashed line and the development choice marked by an open circle. `journal.md` records the observations made while running the sweep. The manuscript itself is `paper/paper.pdf`, built from `paper/paper.tex`.

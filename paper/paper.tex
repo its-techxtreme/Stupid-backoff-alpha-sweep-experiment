@@ -230,7 +230,7 @@ Both conditions behind \eqref{eq:deriv} hold on every scored pair, in all six ru
 
 \begin{figure}[!htb]
 \centering
-\includegraphics[width=0.95\textwidth]{results/fig1_perplexity.png}
+\includegraphics[width=0.95\textwidth]{../results/fig1_perplexity.png}
 \caption{Test perplexity against $\alpha$ on the six-value grid from 0.1 to 1.0, one panel per book and training size; the dashed line marks $\alpha = 0.4$, the open circle marks the $\alpha$ chosen on the development slice, and the fraction of test pairs whose ordered context occurs in training is 1.0 in all six runs.}
 \label{fig:fig1}
 \end{figure}
@@ -248,7 +248,7 @@ The fixed far-ahead split limits what we ask. With a short training prefix, we a
 
 \citet{brants2007} worked with 5-grams from 13 million tokens upward and scored BLEU. Our numbers do not speak to that setting, and they say nothing about Kneser-Ney, higher-order models, other genres, or large-corpus performance. They do speak to one thing: the range below their curve. We have not found a published $\alpha$ sweep for Stupid Backoff at these sizes, but our search is limited and we make no novelty claim; this paper is a measurement in that range.
 
-The limits of this study are specific. Our data are two novels, which means one genre of English prose. We use one contiguous split per book and perform no repeated splits; \citet{chen1996} average ten runs below 50,000 sentences and show the variation, and we claim no significance test from our single split. The model is a bigram only, which we chose because a longer history at these sizes is almost pure backoff. The 2,000-token development slice is also as large as its training prefix, which Chen and Goodman themselves call unrealistic; the two smallest cells carry that weakness most.
+The limits of this study are specific. Our data are two novels, which means one genre of English prose. We use one contiguous split per book and perform no repeated splits; \citet{chen1996} average ten runs below 50,000 sentences and show the variation, and we claim no significance test from our single split. The model is a bigram only, which we chose because a longer history at these sizes is almost pure backoff. The 2,000-token development slice is also as large as its training prefix, which \citet{chen1996} themselves call unrealistic; the two smallest cells carry that weakness most.
 
 One next step would address the part that worries us most. We would repeat the sweep over several contiguous slices of the same books and report the spread across splits, which would show how much a gap of this size between 0.6 and 0.4 varies from passage to passage.
 
@@ -257,7 +257,7 @@ One next step would address the part that worries us most. We would repeat the s
 We thank our sponsor, Dr. Saurabh Priyadarshi, for mentoring this work. Any errors that remain are ours.
 
 \begin{thebibliography}{10}
-\setlength{\itemsep}{1pt}
+\setlength{\itemsep}{0pt}\setlength{\parsep}{0pt}\setlength{\topsep}{0pt}
 
 \bibitem[Austen(1994)]{austen1994}
 Austen, J. (1994). \emph{Emma}. Project Gutenberg, ebook 158. \url{https://www.gutenberg.org/ebooks/158}

@@ -59,6 +59,17 @@ ILLUSTRATION = re.compile(r"\[illustration:.*?\]\]?|\[illustration\]", re.I | re
 # novels' own prose does not use brackets.
 EDITORIAL = re.compile(r"\[[^\[\]]{0,120}\]")
 
+# NOTE (AUD-05): the token files are frozen at the first 54,000 tokens of
+# each novel (dev slice 50,001-52,000, test slice 52,001-54,000). Matter that
+# appears strictly after token 54,000 -- the "VOLUME II" (Emma token 58,848)
+# and "VOLUME III" (124,028) headings, "FINIS" (194,319) in emma.tokens, and
+# the printer's colophon at the end of pride.tokens -- is therefore NOT part of
+# data/*.tokens and must NOT be stripped from them. If prepare.py is ever
+# extended to tokenize beyond the first 54,000 tokens, those paratext markers
+# (VOLUME headings, FINIS, and the end colophon) must be stripped here in
+# clean() so TOKEN_COUNTS (144,996 / 194,320) and results/sweep.csv /
+# results/chosen.csv do not change by a single byte.
+
 
 def novel_body(text, first_line):
     start = text.find("*** START OF")
